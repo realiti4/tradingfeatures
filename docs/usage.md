@@ -47,7 +47,9 @@ binance.verify("data", "BTCUSDT", "1h")  # raises if the file is not the one its
 
 `revised` lists stored candles that Binance now sends differently. The new row replaces the old one and the record notes the open time.
 
-Before it adds anything, an update checks the stored file against its record. If they do not match, because the file was changed or a write was interrupted, it stops and names the two files to delete. The next update then downloads the history again.
+Before it adds anything, an update checks the stored file against its record. If they do not match, because the file was changed or a write was interrupted, it stops and names the two files to delete. The next update then downloads the history again. `load` makes the same check, so features are never built from such a file.
+
+Run one update of a market at a time. An update that finds another one finished while it was fetching writes nothing and asks to be run again.
 
 ## The candle table
 

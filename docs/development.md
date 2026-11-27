@@ -31,6 +31,7 @@ The core (`candles.py`, `features.py`) needs only `numpy` and `pandas` and does 
 - Nothing fills a gap: no interpolation, no forward fill, no default value.
 - An error says which market it is about, which rule was broken and the first few offending times.
 - Times are UTC and nanosecond precision inside the library, whatever came in.
+- A history file is read through `load`, which checks it against its record. There is no lock on a history file: an update compares the record with the one it read at its start, just before it writes, and stops if they differ.
 
 ## Adding a feature
 

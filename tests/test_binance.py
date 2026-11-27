@@ -250,6 +250,42 @@ def test_a_write_interrupted_between_its_two_files_is_noticed_by_the_next_update
         get(server, tmp_path, now=NOW + pd.Timedelta(hours=3))
 
 
+def test_features_are_never_built_from_a_file_that_fails_its_check(tmp_path):
+    with pytest.raises(SourceError, match="no history is stored"):
+        load(tmp_path, "BTCUSDT", "1h")
+    get(FakeBinance([row(h) for h in range(11)]), tmp_path)
+    rows = read_rows(tmp_path, "BTCUSDT", "1h")
+    rows[4][4] = "100.90000000"  # one stored close changed, the record left as it was
+    binance._write(tmp_path, "BTCUSDT", "1h", rows, read_record(tmp_path, "BTCUSDT", "1h"))
+
+    with pytest.raises(SourceError, match="do not match their record"):
+        load(
+            tmp_path, "BTCUSDT", "1h"
+        )  # before, this loaded and the change became a return that never happened
+
+
+def test_an_update_overtaken_by_another_writes_nothing(tmp_path):
+    server = FakeBinance([row(h) for h in range(11)])
+    get(server, tmp_path)
+    server.rows |= {r[0]: r for r in (row(11), row(12), row(13))}
+    later = NOW + pd.Timedelta(hours=3)
+    overtaken = []
+
+    def answer(request):
+        if not overtaken:  # while this update waits for Binance, another one runs to its end
+            overtaken.append(get(server, tmp_path, now=later))
+        return server(request)
+
+    with pytest.raises(SourceError, match="another update changed the stored history"):
+        update(
+            tmp_path, "BTCUSDT", "1h", httpx.Client(transport=httpx.MockTransport(answer)), now=later, pause=0
+        )
+
+    assert (
+        overtaken[0].added == 3 and len(load(tmp_path, "BTCUSDT", "1h")) == 13
+    )  # the other one's work stands
+
+
 class Scripted:
     """A Binance that answers every request with the same rows, whatever is asked."""
 

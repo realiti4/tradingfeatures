@@ -258,6 +258,15 @@ def update(
     rows = [by_open[open_ms] for open_ms in sorted(by_open)]
     candles = candles_from_rows(symbol, interval, rows)
 
+    # Two updates of one market at the same time would each write what it read at its start,
+    # and the later one would undo the other. This is a check, not a lock: it catches an
+    # update that finished while this one was fetching.
+    if read_record(root, symbol, interval) != known:
+        raise SourceError(
+            f"{VENUE} {symbol} {interval}: another update changed the stored history while this one"
+            " was running. Nothing was written. Run the update again."
+        )
+
     record = known or {
         "venue": VENUE,
         "symbol": symbol,
@@ -283,9 +292,22 @@ def update(
     return Update(candles, len(added), revised)
 
 
+def _stored(root: Path | str, symbol: str, interval: str) -> list[list]:
+    """The stored rows, after checking that they are the ones their record describes."""
+    rows, record = read_rows(root, symbol, interval), read_record(root, symbol, interval)
+    if not rows and record is None:
+        raise SourceError(f"{VENUE} {symbol} {interval}: no history is stored under {root}")
+    _check_stored(root, symbol, interval, rows, record)
+    return rows
+
+
 def load(root: Path | str, symbol: str, interval: str) -> Candles:
-    """The stored history as a candle table."""
-    return candles_from_rows(symbol, interval, read_rows(root, symbol, interval))
+    """The stored history as a candle table.
+
+    The rows are checked against their record first, so features are never built from a
+    file that was changed or half written. Raises if nothing is stored.
+    """
+    return candles_from_rows(symbol, interval, _stored(root, symbol, interval))
 
 
 def _check_stored(
@@ -304,10 +326,7 @@ def _check_stored(
 
 def verify(root: Path | str, symbol: str, interval: str) -> None:
     """Raise unless the stored rows are the ones the record describes."""
-    rows, record = read_rows(root, symbol, interval), read_record(root, symbol, interval)
-    if not rows and record is None:
-        raise SourceError(f"{VENUE} {symbol} {interval}: no history is stored under {root}")
-    _check_stored(root, symbol, interval, rows, record)
+    _stored(root, symbol, interval)
 
 
 # --- the command ----------------------------------------------------------------------------------
@@ -325,8 +344,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "report":
         for symbol in args.symbols:
-            verify(args.root, symbol, args.interval)
-            print(gap_report(load(args.root, symbol, args.interval)))
+            print(gap_report(load(args.root, symbol, args.interval)))  # load checks the file first
             print(
                 f"  {read_record(args.root, symbol, args.interval)['cut_short']} cut short by a stop in trading"
             )
