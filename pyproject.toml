@@ -1,14 +1,14 @@
 [build-system]
-requires = ["setuptools>=42", "wheel"]
+requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "tradingfeatures"
-version = "0.8.0"
-description = "A useful tool to download market history from popular exchanges."
+version = "1.0.0.dev0"
+description = "Turns exchange candles into model inputs without inventing data."
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.11"
-keywords = ["download", "market", "history", "binance", "bitfinex", "bitmex", "bitstamp"]
+keywords = ["market", "history", "candles", "features", "volatility", "binance"]
 license = { text = "MIT License" }
 authors = [
     { name = "Onur Cetinkol", email = "realiti44@gmail.com" }
@@ -19,11 +19,21 @@ classifiers = [
     "Operating System :: OS Independent"
 ]
 dependencies = [
-    "numpy",
-    "pandas",
-    "requests",
-    "tqdm"
+    "numpy>=1.26",
+    "pandas>=2.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
 ]
 
 [tool.setuptools.packages.find]
-exclude = ["test", "test.*", "examples", "examples.*", "docs", "docs.*"]
+include = ["tradingfeatures*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110

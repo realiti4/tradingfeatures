@@ -1,66 +1,70 @@
 # tradingfeatures
-A useful tool to download market history from popular exchanges.
 
+Turns exchange candles into model inputs without inventing data.
 
-## Installation
+**Version 1 is a rewrite and is in progress.** It does not keep the interface of 0.8, which downloaded candles from several exchanges and merged them. Version 0.8.0 stays on PyPI, and its code is in this repository's history.
 
-    pip install tradingfeatures
+## Why a rewrite
 
-or	
+The old version filled every gap by interpolation and turned every zero into a gap. Both change the data. Binance's own hourly history for BTCUSDT has 28 gaps that add up to 128 missing hours, and a few hours with no trade at all. A model trained on invented candles is tested on something that never happened.
 
-    pip install git+https://github.com/realiti4/tradingfeatures.git@master --upgrade
+Version 1 follows a few rules:
 
-## Example
-- `.get()`: Returns most recent history amount you pass.
-- `.get_history()`: Downloads all avaliable history for that api.
-- `.update()`: Takes a csv file path and updates it.
+- A missing candle stays missing. Nothing is interpolated and nothing is carried forward.
+- A real zero stays zero.
+- A value built from candles says how many of the candles it needed were there.
+- A value never changes when later candles are added.
+- The core does no network access. It is functions on tables, so the same code runs on downloaded history and on your own stored data.
 
-You can use `.get()`, `.get_history()` and `.update()` with all avaliable apis. Currently supported:
+## What is there today
 
-* `bitfinex`
-* `bitstamp`
-* `binance`
-  * `binance.funding`
-* `bitmex`
-  * `bitmex.funding`
-  * `bitmex.quote`
+The candle table, with its checks, a gap report and a complete time grid.
 
-Supported symbols: `btcusd`, `ethusd`, `ltcusd`. These are guaranteed to work with every module. You can stil use any symbol that an exchange supports. But same pair is different for each exchange of course. Using an unsupported symbol will give you a warning, but it should work just fine as long as you are using a correct symbol for that api.
+```python
+import pandas as pd
+from tradingfeatures import Candles, gap_report, on_grid
 
+frame = pd.DataFrame(
+    {
+        "open": [100.0, 100.5, 99.8],
+        "high": [101.0, 100.9, 100.4],
+        "low": [99.5, 99.7, 99.6],
+        "close": [100.5, 99.8, 100.2],
+        "volume": [12.0, 0.0, 7.5],
+    },
+    index=pd.to_datetime(["2026-03-01 00:00", "2026-03-01 01:00", "2026-03-01 04:00"], utc=True),
+)
 
-### Get history with .get()
+candles = Candles("binance", "BTCUSDT", "1h", frame)  # raises CandleError if a rule is broken
 
-    import pandas as pd
-    from tradingfeatures import bitfinex, bitstamp, binance, bitmex
+print(gap_report(candles))
+# binance BTCUSDT 1h: 3 candles from 2026-03-01 00:00 to 2026-03-01 04:00 UTC
+#   1 gap, 2 missing; 1 with zero volume
+#   2 missing from 2026-03-01 02:00
 
-    bitfinex = bitfinex()
+grid = on_grid(candles)  # five rows; the two missing hours are empty, with present == False
+```
 
-    df = bitfinex.get(2000)
-    
-    df2 = bitfinex.get(2000, symbol='ethusd')   # Default is btcusd, you can pass others in symbol parameter
+A `Candles` is one market on one venue at one interval. It holds only candles that exist. Building one checks that:
 
-    df3 = bitfinex.get(20000, interval='1m')    # You can pass any interval that exchange api supports
+- the open times have a time zone, are on the interval's grid and appear once each;
+- the columns are known: `open`, `high`, `low`, `close`, `volume`, and optionally `quote_volume`, `trades`, `taker_buy_volume`, `taker_buy_quote_volume`;
+- no value is empty or infinite, no price is zero or negative, no amount is negative, and the high and low contain the other prices.
 
-Just pass how much data you want. It will return the amount in most recent 1h data. If history amount is above api limit, `.get()` will run `.get_history()` under the hood, so you don't need to worry about it. But if you want everything avaliable on an exchange, just run `.get_history()`.
+The units are written at the top of [`tradingfeatures/candles.py`](tradingfeatures/candles.py).
 
-### Download all available history with .get_history()
-The tool will download all avaliable history while respecting request per minute limits. Using it easy, and it takes couple of minutes for 1h data.
+## Planned next
 
-    import pandas as pd
-    from tradingfeatures import bitfinex, bitstamp, binance, bitmex
+1. Binance history: download a market from its first candle, then update from the last stored one.
+2. The first features: hourly returns and daily realized volatility.
+3. Other exchanges and other inputs, such as funding rates, when there is a use for them.
 
-    bitstamp = bitstamp()
-    
-    df = bitstamp.get_hist()
-    df.to_csv('bitstamp_1h.csv') 
+## Develop
 
-### Updating a csv file with .update()
+```bash
+uv sync
+uv run pytest
+uv run ruff check . && uv run ruff format .
+```
 
-    import pandas as pd
-    from tradingfeatures import bitfinex, bitstamp, binance, bitmex
-
-    bitstamp = bitstamp()
-    
-    bitstamp.update('bitstamp.csv')    
-
-Update takes a path variable to csv file and updates it.
+The tests run offline on made-up candles.
