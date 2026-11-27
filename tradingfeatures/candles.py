@@ -83,6 +83,10 @@ class Candles:
     def __len__(self) -> int:
         return len(self.frame)
 
+    def between(self, first: pd.Timestamp, last: pd.Timestamp) -> Candles:
+        """The candles that open from `first` to `last`, both included."""
+        return Candles(self.venue, self.symbol, self.interval, self.frame.loc[first:last])
+
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Candles):
             return NotImplemented

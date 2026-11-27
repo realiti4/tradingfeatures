@@ -187,6 +187,13 @@ def test_the_grid_can_reach_beyond_the_candles():
         on_grid(hourly(rows([])))
 
 
+def test_a_stretch_of_the_table_is_a_table():
+    part = hourly(HOLED).between(T0 + HOUR, T0 + 6 * HOUR)
+
+    assert part.frame.index.tolist() == [T0 + h * HOUR for h in (1, 2, 5, 6)]
+    assert (part.venue, part.symbol, part.interval) == ("binance", "BTCUSDT", "1h")
+
+
 def test_two_tables_are_equal_when_market_and_candles_are():
     assert hourly(HOLED) == hourly(HOLED.copy())
     assert hourly(HOLED) != hourly(HOLED.iloc[:-1])

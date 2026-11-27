@@ -9,6 +9,7 @@ from tradingfeatures.candles import (
     interval_length,
     on_grid,
 )
+from tradingfeatures.features import daily_volatility, log_returns, next_day_target
 
 __version__ = "1.0.0.dev0"
 
@@ -18,7 +19,10 @@ __all__ = [
     "Gap",
     "GapReport",
     "__version__",
+    "daily_volatility",
     "gap_report",
     "interval_length",
+    "log_returns",
+    "next_day_target",
     "on_grid",
 ]

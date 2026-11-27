@@ -23,10 +23,19 @@ dependencies = [
     "pandas>=2.2",
 ]
 
+[project.optional-dependencies]
+# Needed only to download history and keep it in files. The core needs neither.
+history = [
+    "httpx>=0.27",
+    "pyarrow>=15",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8",
     "ruff>=0.6",
+    "httpx>=0.27",
+    "pyarrow>=15",
 ]
 
 [tool.setuptools.packages.find]
