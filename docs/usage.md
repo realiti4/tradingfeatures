@@ -97,11 +97,12 @@ If you store Binance's replies yourself, pass the stored rows to `binance.candle
 ## Features
 
 ```python
-from tradingfeatures import daily_volatility, log_returns, next_day_target
+from tradingfeatures import daily_volatility, har_inputs, log_returns, next_day_target
 
 returns = log_returns(candles)  # one value per candle, empty next to a missing candle
 daily = daily_volatility(candles)  # one row per UTC day that has ended
 target = next_day_target(daily)  # the day that followed each midnight
+known = har_inputs(daily)  # at each midnight: yesterday's variance and its averages over a week and a month
 ```
 
 A candle table is indexed by open time. A feature table is indexed by `end`, the moment its last candle closed. A value at `end` uses nothing after it.

@@ -94,6 +94,32 @@ def daily_volatility(candles: Candles, until: pd.Timestamp | None = None) -> pd.
     return out.loc[out.index <= returns.index[-1]] if len(returns) else out
 
 
+def har_inputs(
+    daily: pd.DataFrame, week: int = 7, month: int = 30, week_needs: int = 5, month_needs: int = 20
+) -> pd.DataFrame:
+    """What was known at each midnight for a forecast of the next day: yesterday, last week and last month.
+
+    Takes `daily_volatility`'s table and returns one row per `end`, with
+      day     the variance of the day that just ended
+      week    the average variance of the last `week` days
+      month   the average variance of the last `month` days
+    Variance is volatility squared. These three are the inputs of the HAR regression, and
+    `week` on its own is a plain forecast.
+
+    Only complete days count (`returns == expected`). A thin day is no value for `day`
+    and is left out of the averages, and an average needs `week_needs` of its `week` days
+    or `month_needs` of its `month` days. Otherwise it is empty.
+    """
+    variance = (daily["volatility"] ** 2).where(daily["returns"] == daily["expected"])
+    return pd.DataFrame(
+        {
+            "day": variance,
+            "week": variance.rolling(week, min_periods=week_needs).mean(),
+            "month": variance.rolling(month, min_periods=month_needs).mean(),
+        }
+    )
+
+
 def next_day_target(daily: pd.DataFrame) -> pd.DataFrame:
     """The volatility of the day that follows each midnight, as a forecasting target.
 

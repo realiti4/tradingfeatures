@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tradingfeatures import CandleError, Candles, daily_volatility, log_returns, next_day_target
+from tradingfeatures import CandleError, Candles, daily_volatility, har_inputs, log_returns, next_day_target
 
 HOUR = pd.Timedelta(hours=1)
 DAY = pd.Timedelta(days=1)
@@ -144,6 +144,7 @@ def test_later_candles_never_change_a_value(hours_in):
     assert same(lambda c, until=None: log_returns(c, until)) > 0
     assert same(lambda c, until=None: daily_volatility(c, until)) >= 0
     same(lambda c, until=None: next_day_target(daily_volatility(c, until)), known="target_end")
+    same(lambda c, until=None: har_inputs(daily_volatility(c, until)))
 
 
 def test_the_target_keeps_its_three_moments_apart():
@@ -204,3 +205,33 @@ def test_an_empty_table_gives_empty_features():
     assert len(log_returns(steady(MIDNIGHT, 5), until=MIDNIGHT)) == 0  # nothing had closed by then
     with pytest.raises(CandleError, match="needs a time zone"):
         log_returns(steady(MIDNIGHT, 5), until=pd.Timestamp("2026-11-26 03:00"))
+
+
+def test_the_regression_inputs_are_yesterday_last_week_and_last_month_over_complete_days():
+    # 41 days whose hourly move grows by the day, so every day's variance is different and known.
+    sizes = [0.001 * (n + 1) for n in range(41)]
+    closes, price = {}, 100.0
+    for n, size in enumerate(sizes):
+        for hour in range(24):
+            price *= float(np.exp(size if hour % 2 else -size))
+            closes[MIDNIGHT + n * DAY + hour * HOUR] = price
+    hole = MIDNIGHT + 38 * DAY + 5 * HOUR  # one candle of day 38 is missing
+    daily = daily_volatility(hourly({t: c for t, c in closes.items() if t != hole}))
+
+    known = har_inputs(daily)
+    variance = [24 * size**2 for size in sizes]
+    last = known.loc[MIDNIGHT + 41 * DAY]  # what is known at the midnight that ends day 40
+
+    assert last["day"] == pytest.approx(variance[40])
+    assert last["week"] == pytest.approx(
+        np.mean([variance[n] for n in (34, 35, 36, 37, 39, 40)])
+    )  # day 38 is thin
+    assert last["month"] == pytest.approx(np.mean([variance[n] for n in range(11, 41) if n != 38]))
+    assert np.isnan(known.loc[MIDNIGHT + 39 * DAY, "day"])  # the thin day itself is no "yesterday"
+    assert np.isnan(
+        known.loc[MIDNIGHT + 4 * DAY, "week"]
+    )  # only three complete days so far: the first lacks a close
+    assert known.loc[MIDNIGHT + 6 * DAY, "week"] == pytest.approx(np.mean(variance[1:6]))  # five are enough
+    assert np.isnan(known.loc[MIDNIGHT + 20 * DAY, "month"]) and not np.isnan(
+        known.loc[MIDNIGHT + 21 * DAY, "month"]
+    )
