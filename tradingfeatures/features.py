@@ -25,12 +25,10 @@ from tradingfeatures.candles import CandleError, Candles, on_grid
 DAY = pd.Timedelta(days=1)
 
 
-def _closes(candles: Candles, until: pd.Timestamp | None) -> pd.Series:
-    """Each candle's close on a complete grid, indexed by the moment the candle ended, up to `until`."""
+def _ended(candles: Candles, until: pd.Timestamp | None) -> pd.DataFrame:
+    """The candles on a complete grid, indexed by the moment each ended, up to `until`. Missing ones are empty rows."""
     step = candles.step
-    empty = pd.Series(
-        [], index=pd.DatetimeIndex([], tz="UTC", name="end").as_unit("ns"), name="close", dtype="float64"
-    )
+    empty = candles.frame.iloc[:0].set_axis(pd.DatetimeIndex([], tz="UTC", name="end").as_unit("ns"))
     if not len(candles):
         return empty
     first = candles.frame.index[0]
@@ -43,9 +41,14 @@ def _closes(candles: Candles, until: pd.Timestamp | None) -> pd.Series:
         last = until.tz_convert("UTC").as_unit("ns").floor(step) - step  # the last candle that ended by then
     if last < first:
         return empty
-    close = on_grid(candles, first, last)["close"]
-    close.index = (close.index + step).rename("end")
-    return close
+    grid = on_grid(candles, first, last)
+    grid.index = (grid.index + step).rename("end")
+    return grid
+
+
+def _closes(candles: Candles, until: pd.Timestamp | None) -> pd.Series:
+    """Each candle's close on a complete grid, indexed by the moment the candle ended, up to `until`."""
+    return _ended(candles, until)["close"].astype("float64")
 
 
 def log_returns(candles: Candles, until: pd.Timestamp | None = None) -> pd.Series:
@@ -92,6 +95,56 @@ def daily_volatility(candles: Candles, until: pd.Timestamp | None = None) -> pd.
     out.insert(0, "start", out.index - DAY)
     # A day that has not ended is left out: its value would change as its candles arrive.
     return out.loc[out.index <= returns.index[-1]] if len(returns) else out
+
+
+def daily_range(candles: Candles, until: pd.Timestamp | None = None, late: int = 6) -> pd.DataFrame:
+    """Each UTC day's variance measured from its candles' highs and lows, and how much of it came late in the day.
+
+    A candle's high and low show how far the price went inside it, which its close does not.
+    The measure of one candle is ln(high / low)² / (4 ln 2), Parkinson's estimate of its
+    variance, and a day's is the sum over its candles.
+
+    One row per day that has ended, indexed by `end` (the midnight that ends it), with
+      start           the midnight that starts the day
+      range_variance  the day's sum
+      late_share      the part of that sum that came from the day's last `late` candles, against
+                      what an even day gives them: 1 is an even day, above 1 a day that ended
+                      busier than it ran, below 1 one that was calming down
+      candles         how many of the day's candles it had
+      expected        how many a complete day has
+    Both values are empty unless the day has every candle (`candles == expected`): a
+    share of a day with holes in it would say more about the holes than about the day.
+    `late_share` is also empty for a day with no range at all.
+    """
+    step = candles.step
+    expected = DAY // step
+    if expected < 2:
+        raise CandleError(f"{candles.name}: a daily range needs candles shorter than a day")
+    if not 0 < late < expected:
+        raise CandleError(f"{candles.name}: `late` has to be from 1 to {expected - 1} candles")
+    ended = _ended(candles, until)
+    per_candle = np.log(ended["high"].astype("float64") / ended["low"].astype("float64")) ** 2 / (
+        4 * np.log(2)
+    )
+    day_end = ended.index.ceil("D")  # a candle that ends at midnight belongs to the day that midnight ends
+    whole = per_candle.groupby(day_end)
+    count = whole.count().astype("int64")
+    total = whole.sum().where(count == expected)
+    # The day's last `late` candles are those that end after `late` steps before its midnight.
+    last = per_candle.where(ended.index > day_end - late * step).groupby(day_end)
+    late_total = last.sum().where(last.count() == late)
+    out = pd.DataFrame(
+        {
+            "range_variance": total,
+            "late_share": ((late_total * expected / late) / total).where(total > 0),
+            "candles": count,
+            "expected": expected,
+        }
+    )
+    out.index = out.index.rename("end")
+    out.insert(0, "start", out.index - DAY)
+    # A day that has not ended is left out: its value would change as its candles arrive.
+    return out.loc[out.index <= ended.index[-1]] if len(ended) else out
 
 
 def har_inputs(

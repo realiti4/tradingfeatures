@@ -115,6 +115,16 @@ table = complete[["volatility"]].join(target, how="inner").dropna(subset="target
 # Each row: at midnight `end`, the day that just ended, beside the day that then followed.
 ```
 
+`daily_range` measures each day from its candles' highs and lows:
+
+```python
+from tradingfeatures import daily_range
+
+ranges = daily_range(candles)  # one row per UTC day that has ended
+```
+
+`range_variance` is the day's variance as the highs and lows show it. `late_share` is how busy the day's last six hours were against the day as a whole: 1 is an even day. Both are empty for a day with a missing candle, and `candles` and `expected` say how many it had.
+
 ### As of a moment
 
 To build features as they stood at a moment, pass `until`. Only windows that had ended by then are returned. A day whose last candles had not arrived is reported with the returns it had.

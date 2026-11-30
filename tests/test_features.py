@@ -1,10 +1,18 @@
-"""Returns, daily volatility and the next-day target: nothing invented, nothing changed by later candles."""
+"""Returns, daily volatility, the daily range and the next-day target: nothing invented, nothing changed by later candles."""
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from tradingfeatures import CandleError, Candles, daily_volatility, har_inputs, log_returns, next_day_target
+from tradingfeatures import (
+    CandleError,
+    Candles,
+    daily_range,
+    daily_volatility,
+    har_inputs,
+    log_returns,
+    next_day_target,
+)
 
 HOUR = pd.Timedelta(hours=1)
 DAY = pd.Timedelta(days=1)
@@ -145,6 +153,7 @@ def test_later_candles_never_change_a_value(hours_in):
     assert same(lambda c, until=None: daily_volatility(c, until)) >= 0
     same(lambda c, until=None: next_day_target(daily_volatility(c, until)), known="target_end")
     same(lambda c, until=None: har_inputs(daily_volatility(c, until)))
+    same(lambda c, until=None: daily_range(c, until))
 
 
 def test_the_target_keeps_its_three_moments_apart():
@@ -235,3 +244,81 @@ def test_the_regression_inputs_are_yesterday_last_week_and_last_month_over_compl
     assert np.isnan(known.loc[MIDNIGHT + 20 * DAY, "month"]) and not np.isnan(
         known.loc[MIDNIGHT + 21 * DAY, "month"]
     )
+
+
+def ranged(widths: dict[pd.Timestamp, float]) -> Candles:
+    """Made-up hourly candles at a price of 100 whose high over low is exp(width), keyed by open time."""
+    width = pd.Series(widths, dtype="float64")
+    frame = pd.DataFrame(
+        {
+            "open": 100.0,
+            "high": 100 * np.exp(width / 2),
+            "low": 100 * np.exp(-width / 2),
+            "close": 100.0,
+            "volume": 1.0,
+        }
+    )
+    frame.index = pd.DatetimeIndex(frame.index, tz="UTC")
+    return Candles("binance", "BTCUSDT", "1h", frame)
+
+
+PER_CANDLE = 1 / (4 * np.log(2))  # Parkinson's estimate for a candle whose ln(high / low) is 1
+
+
+def test_the_daily_range_sums_each_candles_high_and_low_over_the_day():
+    candles = ranged({MIDNIGHT + n * HOUR: 0.01 for n in range(24)})
+
+    day = daily_range(candles).loc[MIDNIGHT + DAY]
+
+    assert (day["start"], day["candles"], day["expected"]) == (MIDNIGHT, 24, 24)
+    assert day["range_variance"] == pytest.approx(24 * 0.01**2 * PER_CANDLE)
+    assert day["late_share"] == pytest.approx(1.0)  # an even day
+
+
+def test_the_late_share_is_above_one_for_a_day_that_ended_busier_than_it_ran():
+    # 18 quiet hours, then 6 hours with twice the range: four times the variance each.
+    candles = ranged({MIDNIGHT + n * HOUR: 0.01 if n < 18 else 0.02 for n in range(24)})
+
+    day = daily_range(candles).loc[MIDNIGHT + DAY]
+
+    assert day["late_share"] == pytest.approx((6 * 4 * 24 / 6) / (18 + 6 * 4))
+    assert daily_range(candles, late=1).loc[MIDNIGHT + DAY, "late_share"] == pytest.approx(4 * 24 / (18 + 24))
+
+
+def test_a_day_with_a_missing_candle_has_no_range_and_says_how_many_it_had():
+    candles = ranged({MIDNIGHT + n * HOUR: 0.01 for n in range(48) if n != 30})
+
+    days = daily_range(candles)
+
+    assert days.loc[MIDNIGHT + DAY, "range_variance"] > 0  # the first day is whole
+    hole = days.loc[MIDNIGHT + 2 * DAY]
+    assert (hole["candles"], hole["expected"]) == (23, 24)
+    assert np.isnan(hole["range_variance"]) and np.isnan(hole["late_share"])
+
+
+def test_a_day_without_any_range_has_no_late_share():
+    candles = ranged({MIDNIGHT + n * HOUR: 0.0 for n in range(24)})
+
+    day = daily_range(candles).loc[MIDNIGHT + DAY]
+
+    assert day["range_variance"] == 0 and np.isnan(day["late_share"])
+
+
+def test_the_daily_range_leaves_out_a_day_that_has_not_ended_and_reports_a_cutoff_as_it_stood():
+    candles = ranged({MIDNIGHT + n * HOUR: 0.01 for n in range(24 + 15)})  # the next day has run for 15 hours
+
+    assert daily_range(candles).index.tolist() == [MIDNIGHT + DAY]
+    late = daily_range(
+        ranged({MIDNIGHT + n * HOUR: 0.01 for n in range(21)}),
+        until=MIDNIGHT + DAY + 15 * pd.Timedelta(minutes=1),
+    )
+    assert (late.loc[MIDNIGHT + DAY, "candles"], late.loc[MIDNIGHT + DAY, "expected"]) == (21, 24)
+    assert np.isnan(late.loc[MIDNIGHT + DAY, "range_variance"])
+
+
+def test_the_daily_range_refuses_a_late_part_that_is_not_part_of_a_day():
+    candles = ranged({MIDNIGHT + n * HOUR: 0.01 for n in range(24)})
+
+    for late in (0, 24, 30):
+        with pytest.raises(CandleError, match="late"):
+            daily_range(candles, late=late)

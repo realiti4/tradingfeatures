@@ -75,6 +75,14 @@ With hourly candles a day has 24 returns:
 
 That is 25 closes in a row for 24 returns.
 
+## The daily range, exactly
+
+`daily_range` measures a UTC day from the high and low of each of its candles, which show how far the price went inside a candle. A candle's measure is ln(high / low)² / (4 ln 2), Parkinson's estimate of its variance. The day's `range_variance` is the sum over its candles. It is a variance, on the same scale as the square of the daily volatility.
+
+`late_share` says how the day was shaped. It is the part of the sum that came from the day's last candles (6 by default: 18:00 to 24:00 with hourly candles), divided by what an even day gives them. An even day is 1. A day that ended busier than it ran is above 1, and one that was calming down is below 1.
+
+Both are empty unless the day has every candle, and the table says how many it had (`candles` of `expected`). A share of a day with holes would say more about the holes than about the day.
+
 ## The next-day target
 
 `next_day_target` turns the daily table into a forecasting target and keeps three moments apart:

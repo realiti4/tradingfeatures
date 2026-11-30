@@ -17,7 +17,7 @@ The tests run offline on made-up candles. Nothing in them touches a network.
 | Path | What it holds |
 |---|---|
 | `tradingfeatures/candles.py` | `Candles`, its checks, `gap_report`, `on_grid`. The units of every column are in its docstring. |
-| `tradingfeatures/features.py` | `log_returns`, `daily_volatility`, `next_day_target`. |
+| `tradingfeatures/features.py` | `log_returns`, `daily_volatility`, `daily_range`, `har_inputs`, `next_day_target`. |
 | `tradingfeatures/sources/binance.py` | Reading Binance, the history file, `candles_from_rows`, and the `update` and `report` commands. |
 | `tests/` | One file per module. |
 
